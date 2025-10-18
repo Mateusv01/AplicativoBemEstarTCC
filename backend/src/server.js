@@ -1,45 +1,54 @@
+// backend/src/server.js
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
-// Inicializar Firebase ANTES de importar outras dependências
+// ✅ Carrega .env de backend/.env
+const envPath = path.join(__dirname, '..', '.env');
+require('dotenv').config({ path: envPath });
+
+// Guard rails de erros não tratados (não obrigatório, mas ajuda no debug)
+process.on('unhandledRejection', (r) => console.error('[BOOT] UnhandledRejection:', r));
+process.on('uncaughtException', (e) => console.error('[BOOT] UncaughtException:', e));
+
+// 🔥 Firebase ANTES das rotas (mantido do código do seu colega)
 const { initializeFirebase } = require('./config/firebase');
 initializeFirebase();
 
-// Importar middlewares
+// Middlewares e rotas existentes
 const { errorHandler } = require('./middleware/error');
-
-// Importar rotas (após Firebase ser inicializado)
 const authRoutes = require('./routes/auth');
 const moodRoutes = require('./routes/mood');
 const config = require('./config');
 const packageInfo = require('../package.json');
 
-const app = express();
-const PORT = config.PORT;
+// 💬 Importa nosso responder por palavras-chave
+const { generateReply } = require('./services/keywordResponder');
 
-// Middleware
-app.use(cors({
-  origin: true,
-  credentials: true
-}));
+const app = express();
+
+// Porta: .env → config.PORT → 3000
+const PORT = Number(process.env.PORT || config.PORT || 3000);
+
+// Middlewares básicos
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
-// Rota de status
+// ===== ROTA DE STATUS =====
 app.get('/', (req, res) => {
-  res.json({ 
+  res.json({
     message: 'API Bem-Estar funcionando!',
     version: packageInfo.version,
     timestamp: new Date().toISOString(),
     endpoints: {
       auth: '/api/auth',
-      mood: '/api/mood'
-    }
+      mood: '/api/mood',
+      chat: '/chat',
+    },
   });
 });
 
-// Rota para listar tipos de humor disponíveis
+// ===== TIPOS DE HUMOR (mantido) =====
 app.get('/api/mood-types', (req, res) => {
   const moodTypes = [
     { level: 1, name: 'Triste', icon: 'emoticon-sad-outline', color: '#E74C3C' },
@@ -48,20 +57,32 @@ app.get('/api/mood-types', (req, res) => {
     { level: 4, name: 'Feliz', icon: 'emoticon-happy-outline', color: '#2ECC71' },
     { level: 5, name: 'Motivado', icon: 'emoticon-excited-outline', color: '#9B59B6' },
   ];
-  
   res.json(moodTypes);
 });
 
-// Rotas da API
+// ===== 💬 ROTA DO CHAT (novo) =====
+app.post('/chat', (req, res) => {
+  try {
+    const { messages } = req.body || {};
+    const lastUser = Array.isArray(messages)
+      ? [...messages].reverse().find(m => m.role === 'user')?.content ?? ''
+      : '';
+
+    const { reply, matched } = generateReply(lastUser);
+    return res.json({ reply, intent: matched });
+  } catch (err) {
+    console.error('[chat] error:', err);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// ===== Rotas existentes =====
 app.use('/api/auth', authRoutes);
 app.use('/api/mood', moodRoutes);
 
-// Middleware de tratamento de erros (deve ser o último)
-app.use(errorHandler);
-
-// Rota para endpoints não encontrados
+// ===== 404 =====
 app.use('*', (req, res) => {
-  res.status(404).json({ 
+  res.status(404).json({
     error: 'Endpoint não encontrado',
     path: req.originalUrl,
     available_endpoints: [
@@ -77,19 +98,23 @@ app.use('*', (req, res) => {
       'POST /api/mood',
       'PUT /api/mood/:id',
       'DELETE /api/mood/:id',
-      'GET /api/mood/stats'
+      'GET /api/mood/stats',
+      'POST /chat'
     ]
   });
 });
 
-// Iniciar servidor
-app.listen(PORT, () => {
+// ===== Handler de erros (último) =====
+app.use(errorHandler);
+
+// ===== Start =====
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Servidor rodando na porta ${PORT}`);
   console.log(`📡 API disponível em: http://localhost:${PORT}`);
-  console.log(`🔥 Firebase conectado com sucesso`);
   console.log(`📋 Endpoints principais:`);
   console.log(`   🔐 Autenticação: http://localhost:${PORT}/api/auth`);
   console.log(`   😊 Humor: http://localhost:${PORT}/api/mood`);
+  console.log(`   💬 Chat: http://localhost:${PORT}/chat`);
 });
 
 module.exports = app;

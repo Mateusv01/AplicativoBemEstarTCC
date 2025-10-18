@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // IP da máquina no Wi-Fi (substituindo pelo localhost que não funciona no Android físico)
-const LOCAL_IP = '10.0.0.2';
+const LOCAL_IP = 'localhost';
 
 const baseURL =
   Platform.OS === 'android'
